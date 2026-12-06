@@ -15,7 +15,7 @@ class SensorIn(BaseModel):
 
 
 class StreamConnect(BaseModel):
-    url: str = Field(..., min_length=1)
+    url: str = Field("", min_length=0)
 
 
 class LabelBox(BaseModel):

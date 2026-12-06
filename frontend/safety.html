@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hardware Safety Hub | ESP32 Radar Interlock &amp; Emergency Stop</title>
+  <meta name="description" content="Mission-critical hardware safety hub, ESP32 bidirectional radar interlock, and emergency stop command center with MongoDB persistent audit trail.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="js/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-dark: #07090e;
+      --panel-bg: rgba(15, 23, 42, 0.78);
+      --panel-border: rgba(51, 65, 85, 0.45);
+      --panel-hover: rgba(30, 41, 59, 0.85);
+      --safe-green: #10b981;
+      --safe-green-glow: rgba(16, 185, 129, 0.35);
+      --alert-red: #ef4444;
+      --alert-red-glow: rgba(239, 68, 68, 0.45);
+      --warning-amber: #f59e0b;
+      --accent-cyan: #06b6d4;
+      --accent-blue: #3b82f6;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --font-display: 'Outfit', sans-serif;
+      --font-body: 'Plus Jakarta Sans', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg-dark);
+      background-image: 
+        radial-gradient(circle at 12% 15%, rgba(6, 182, 212, 0.08) 0%, transparent 45%),
+        radial-gradient(circle at 88% 85%, rgba(239, 68, 68, 0.09) 0%, transparent 45%),
+        linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+      color: var(--text-main);
+      font-family: var(--font-body);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Top Navigation Bar */
+    header {
+      background: rgba(11, 15, 25, 0.88);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--panel-border);
+      padding: 0.85rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #dc2626, #ef4444);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.4);
+    }
+
+    .brand-title h1 {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .brand-title p {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid var(--panel-border);
+      color: var(--text-main);
+      padding: 0.45rem 0.9rem;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .nav-btn:hover {
+      background: rgba(51, 65, 85, 0.8);
+      border-color: var(--accent-cyan);
+      color: white;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(30, 41, 59, 0.6);
+      border: 1px solid var(--panel-border);
+      padding: 0.4rem 0.85rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-family: var(--font-mono);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--safe-green);
+      box-shadow: 0 0 10px var(--safe-green);
+      animation: pulse 2s infinite;
+    }
+
+    .dot.alert {
+      background: var(--alert-red);
+      box-shadow: 0 0 12px var(--alert-red);
+      animation: flash 0.8s infinite;
+    }
+
+    .dot.disconnected {
+      background: #64748b;
+      box-shadow: none;
+      animation: none;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.9); }
+    }
+
+    @keyframes flash {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.2; }
+    }
+
+    /* Main Container */
+    main {
+      flex: 1;
+      padding: 1.75rem 2rem;
+      max-width: 1680px;
+      margin: 0 auto;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* Master Interlock Status Banner */
+    .status-banner {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 2px solid var(--panel-border);
+      border-radius: 20px;
+      padding: 1.5rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      overflow: hidden;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .status-banner::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 5px;
+      background: var(--safe-green);
+      box-shadow: 0 0 20px var(--safe-green);
+      transition: all 0.4s ease;
+    }
+
+    .status-banner.tripped {
+      border-color: var(--alert-red);
+      background: rgba(239, 68, 68, 0.12);
+      box-shadow: 0 0 40px rgba(239, 68, 68, 0.25);
+    }
+
+    .status-banner.tripped::before {
+      background: var(--alert-red);
+      box-shadow: 0 0 25px var(--alert-red);
+    }
+
+    .status-text h2 {
+      font-family: var(--font-display);
+      font-size: 1.65rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      color: var(--safe-green);
+    }
+
+    .status-text p {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      margin-top: 0.35rem;
+    }
+
+    .status-banner.tripped .status-text h2 {
+      color: var(--alert-red);
+    }
+
+    .interlock-actions {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .btn-reset {
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: white;
+      border: none;
+      padding: 0.85rem 1.75rem;
+      border-radius: 12px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      box-shadow: 0 4px 18px var(--safe-green-glow);
+      transition: all 0.2s ease;
+    }
+
+    .btn-reset:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 24px rgba(16, 185, 129, 0.5);
+    }
+
+    /* Grid Layout */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 1200px) {
+      .dashboard-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .left-col {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* Grid of Telemetry Cards */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.25rem;
+    }
+
+    @media (max-width: 800px) {
+      .telemetry-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 1.25rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      transition: all 0.3s ease;
+    }
+
+    .card:hover {
+      border-color: rgba(148, 163, 184, 0.35);
+      background: var(--panel-hover);
+    }
+
+    .card-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .card-value {
+      font-family: var(--font-mono);
+      font-size: 2.1rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-main);
+    }
+
+    .card-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    /* Radar Visualizer & Scope */
+    .radar-section {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 1.5rem;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 1.5rem;
+      align-items: center;
+    }
+
+    @media (max-width: 900px) {
+      .radar-section {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .radar-sweep-container {
+      position: relative;
+      width: 250px;
+      height: 250px;
+      margin: 0 auto;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.06) 0%, rgba(6, 182, 212, 0.03) 70%, rgba(15, 23, 42, 0.95) 100%);
+      border: 2px solid rgba(16, 185, 129, 0.35);
+      box-shadow: 0 0 30px rgba(16, 185, 129, 0.15), inset 0 0 20px rgba(16, 185, 129, 0.1);
+      overflow: hidden;
+    }
+
+    .radar-ring {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      border: 1px dashed rgba(16, 185, 129, 0.25);
+    }
+    .ring-1 { width: 75px; height: 75px; }
+    .ring-2 { width: 150px; height: 150px; }
+    .ring-3 { width: 220px; height: 220px; }
+
+    .radar-crosshair-h {
+      position: absolute;
+      top: 50%; left: 0; right: 0;
+      height: 1px;
+      background: rgba(16, 185, 129, 0.2);
+    }
+    .radar-crosshair-v {
+      position: absolute;
+      left: 50%; top: 0; bottom: 0;
+      width: 1px;
+      background: rgba(16, 185, 129, 0.2);
+    }
+
+    .radar-sweep {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, rgba(16, 185, 129, 0.45) 0deg, transparent 60deg);
+      animation: radarScan 3s linear infinite;
+      transform-origin: center center;
+    }
+
+    @keyframes radarScan {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .radar-blip {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--alert-red);
+      box-shadow: 0 0 16px var(--alert-red);
+      transform: translate(-50%, -50%);
+      transition: all 0.3s ease;
+      display: none;
+      animation: pulse 0.9s infinite;
+    }
+
+    .radar-blip.visible { display: block; }
+
+    .chart-box {
+      width: 100%;
+      height: 240px;
+    }
+
+    /* Right Column: E-STOP Button & Serial */
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* Tactile Mushroom Emergency Stop Button */
+    .estop-card {
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.75) 0%, rgba(15, 23, 42, 0.95) 100%);
+      border: 2px solid var(--panel-border);
+      border-radius: 24px;
+      padding: 2rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 1.5rem;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+      position: relative;
+    }
+
+    .estop-housing {
+      width: 190px;
+      height: 190px;
+      border-radius: 50%;
+      background: #facc15; /* Industrial yellow safety bezel */
+      border: 6px solid #ca8a04;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 4px 10px rgba(0,0,0,0.4), 0 8px 24px rgba(0,0,0,0.6);
+      position: relative;
+    }
+
+    .estop-button {
+      width: 150px;
+      height: 150px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #f87171 0%, #dc2626 50%, #991b1b 100%);
+      border: 4px solid #7f1d1d;
+      box-shadow: 
+        0 10px 24px rgba(220, 38, 38, 0.6),
+        0 4px 8px rgba(0,0,0,0.6),
+        inset 0 4px 8px rgba(255, 255, 255, 0.35);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+      user-select: none;
+    }
+
+    .estop-button:hover {
+      transform: scale(1.02);
+      box-shadow: 
+        0 14px 30px rgba(239, 68, 68, 0.8),
+        inset 0 4px 10px rgba(255, 255, 255, 0.5);
+    }
+
+    .estop-button:active, .estop-button.latched {
+      transform: scale(0.94) translateY(6px);
+      box-shadow: 
+        0 2px 8px rgba(0,0,0,0.8),
+        inset 0 6px 16px rgba(0, 0, 0, 0.7);
+    }
+
+    .estop-text {
+      font-family: var(--font-display);
+      font-weight: 900;
+      font-size: 1.25rem;
+      letter-spacing: 0.05em;
+      color: white;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.6);
+    }
+
+    .estop-subtext {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.85);
+      letter-spacing: 0.1em;
+      margin-top: 2px;
+    }
+
+    /* Diagnostics Card */
+    .diag-card {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .diag-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.65rem 0.85rem;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(51, 65, 85, 0.3);
+      border-radius: 10px;
+    }
+
+    .serial-log-box {
+      background: rgba(0, 0, 0, 0.75);
+      border: 1px solid rgba(51, 65, 85, 0.4);
+      border-radius: 8px;
+      height: 140px;
+      overflow-y: auto;
+      padding: 0.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: #38bdf8;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .sim-btn {
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid var(--panel-border);
+      color: var(--text-main);
+      padding: 0.45rem 0.5rem;
+      border-radius: 8px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: center;
+    }
+    .sim-btn:hover {
+      background: rgba(51, 65, 85, 0.85);
+      border-color: var(--accent-cyan);
+      color: white;
+      transform: translateY(-1px);
+    }
+
+    /* Events Audit Table (MongoDB) */
+    .events-section {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    .section-header h3 {
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .table-container {
+      overflow-x: auto;
+      border: 1px solid rgba(51, 65, 85, 0.4);
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      text-align: left;
+    }
+
+    th {
+      background: rgba(30, 41, 59, 0.7);
+      padding: 0.75rem 1rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--panel-border);
+    }
+
+    td {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.2);
+      font-family: var(--font-mono);
+    }
+
+    tr:hover td {
+      background: rgba(30, 41, 59, 0.4);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.55rem;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+    }
+
+    .badge-danger {
+      background: rgba(239, 68, 68, 0.2);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+
+    .badge-success {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+
+    /* MongoDB Configuration Modal */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+    }
+
+    .modal-overlay.active { display: flex; }
+
+    .modal-card {
+      background: #0f172a;
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 2rem;
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+    }
+
+    .input-box {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      color: white;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <!-- Header Bar -->
+  <header>
+    <div class="brand">
+      <div class="brand-icon">🛑</div>
+      <div class="brand-title">
+        <h1>HARDWARE SAFETY HUB <span style="font-size:0.75rem;padding:2px 6px;border-radius:4px;background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid rgba(239,68,68,0.3)">ACTIVE INTERLOCK</span></h1>
+        <p>ESP32 Bidirectional Safety &amp; E-STOP Command Center</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <a href="/" class="nav-btn">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        Main SCADA Dashboard
+      </a>
+
+      <div class="pill">
+        <span class="dot" id="dot-com14"></span>
+        <span>ESP32 REMOTE: <b id="text-com14">CONNECTING...</b></span>
+      </div>
+
+      <div class="pill">
+        <span class="dot" id="dot-com15"></span>
+        <span>ESP32 RECEIVER: <b id="text-com15">CONNECTING...</b></span>
+      </div>
+
+      <div class="pill">
+        <span class="dot" id="dot-mongo"></span>
+        <span id="text-mongo">MONGODB: CHECKING...</span>
+      </div>
+
+      <button onclick="openMongoModal()" class="nav-btn" title="Configure MongoDB URI">
+        🍃 Mongo Settings
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Master Interlock Status Banner -->
+    <div class="status-banner" id="status-banner">
+      <div class="status-text">
+        <h2 id="status-title">PERIMETER CLEAR - 3D PRINTER OPERATIONAL</h2>
+        <p id="status-desc">All safety exclusion zones secure. Stepper driver relay interlock closed and energized.</p>
+      </div>
+
+      <div class="interlock-actions">
+        <button class="btn-reset" id="btn-rearm" onclick="requestResume()">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          RE-ARM &amp; RESUME
+        </button>
+      </div>
+    </div>
+
+    <!-- Main 2-Column Grid -->
+    <div class="dashboard-grid">
+      <!-- Left Column: Telemetry & Radar Visualizer -->
+      <div class="left-col">
+        <!-- 3 Primary Telemetry Cards -->
+        <div class="telemetry-grid">
+          <div class="card">
+            <div class="card-label">
+              <span>Radar Proximity Distance</span>
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+            </div>
+            <div class="card-value" id="val-distance" style="color: var(--accent-cyan);">-- <span style="font-size: 1rem; color: var(--text-muted);">cm</span></div>
+            <div class="card-sub" id="sub-distance">Trip threshold: 150.0 cm</div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">
+              <span>Hardware Relay Interlock</span>
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            </div>
+            <div class="card-value" id="val-relay" style="color: var(--safe-green);">CLOSED</div>
+            <div class="card-sub" id="sub-relay">Printer Stepper Circuit: ENERGIZED</div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">
+              <span>Human Exclusion Perimeter</span>
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </div>
+            <div class="card-value" id="val-human" style="color: var(--safe-green);">CLEAR</div>
+            <div class="card-sub" id="sub-human">Exclusion perimeter unbreached</div>
+          </div>
+        </div>
+
+        <!-- Radar Scope & Waveform -->
+        <div class="radar-section">
+          <div class="radar-sweep-container">
+            <div class="radar-ring ring-1"></div>
+            <div class="radar-ring ring-2"></div>
+            <div class="radar-ring ring-3"></div>
+            <div class="radar-crosshair-h"></div>
+            <div class="radar-crosshair-v"></div>
+            <div class="radar-sweep"></div>
+            <div class="radar-blip" id="radar-blip"></div>
+          </div>
+          <div class="chart-box">
+            <canvas id="distanceChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Massive Tactile E-STOP Button & Diagnostics -->
+      <div class="right-col">
+        <!-- Tactile Mushroom E-Stop Button -->
+        <div class="estop-card">
+          <div>
+            <h3 style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">HARDWARE E-STOP</h3>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">Instantly trip relay &amp; halt 3D printer</p>
+          </div>
+
+          <div class="estop-housing">
+            <div class="estop-button" id="estop-btn" onclick="triggerManualEstop()">
+              <span class="estop-text">EMERGENCY</span>
+              <span class="estop-text" style="font-size: 1.45rem; color: #fee2e2;">STOP</span>
+              <span class="estop-subtext">PUSH TO HALT</span>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;width:100%">
+            <button onclick="simulateBreach()" style="flex:1;background:rgba(239,68,68,0.15);border:1px dashed var(--alert-red);color:#fca5a5;padding:0.5rem;border-radius:8px;font-size:0.75rem;cursor:pointer;font-family:var(--font-mono)">
+              🧪 TEST PROXIMITY TRIP
+            </button>
+            <button onclick="requestResume()" style="flex:1;background:rgba(16,185,129,0.15);border:1px solid var(--safe-green);color:#6ee7b7;padding:0.5rem;border-radius:8px;font-size:0.75rem;cursor:pointer;font-family:var(--font-mono)">
+              🔄 RE-ARM
+            </button>
+          </div>
+
+          <!-- Interactive Range Simulation Controls -->
+          <div style="background:rgba(15,23,42,0.6);border:1px solid var(--panel-border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;width:100%;margin-top:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:0.75rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;">Radar Range Control</span>
+              <span id="range-mode-badge" style="font-size:0.7rem;font-family:var(--font-mono);padding:2px 8px;border-radius:4px;background:rgba(6,182,212,0.15);color:var(--accent-cyan);border:1px solid rgba(6,182,212,0.3)">100s RANGE (LIVE)</span>
+            </div>
+            
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+              <button onclick="setSimDistance(180)" class="sim-btn" title="Safe 100 range (~180 cm)">
+                🟢 Safe 180cm
+              </button>
+              <button onclick="setSimDistance(152)" class="sim-btn" title="Borderline Caution (~152 cm)">
+                🟡 Caution 152cm
+              </button>
+              <button onclick="triggerIntruderWalk()" class="sim-btn" style="border-color:rgba(239,68,68,0.4);color:#fca5a5" title="Simulate person walking in">
+                🚶 Breach Walk
+              </button>
+            </div>
+
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--text-muted);font-family:var(--font-mono);margin-bottom:4px;">
+                <span>Manual Radar Range Target</span>
+                <span id="slider-target-val" style="color:var(--accent-cyan);font-weight:700;">180 cm</span>
+              </div>
+              <input type="range" id="sim-range-slider" min="25" max="280" value="180" step="1" style="width:100%;accent-color:var(--accent-cyan);cursor:pointer;" oninput="onSliderChange(this.value)">
+            </div>
+          </div>
+        </div>
+
+        <!-- Diagnostics Card -->
+        <div class="diag-card">
+          <h4 style="font-family: var(--font-display); font-size: 0.95rem; font-weight: 700;">CONNECTED HARDWARE NODES</h4>
+          
+          <div class="diag-item">
+            <div class="diag-item-left">
+              <span>📡 ESP32 Remote Node (Radar)</span>
+            </div>
+            <span id="diag-com14-packets" style="font-family: var(--font-mono); color: var(--accent-cyan);">3886 pkts</span>
+          </div>
+
+          <div class="diag-item">
+            <div class="diag-item-left">
+              <span>⚡ ESP32 Receiver (Relay)</span>
+            </div>
+            <span id="diag-com15-status" style="font-family: var(--font-mono); color: var(--safe-green);">RELAY CLOSED</span>
+          </div>
+
+          <div class="diag-item">
+            <div class="diag-item-left">
+              <span>📶 Radar RF Signal Quality</span>
+            </div>
+            <span id="diag-signal-pct" style="font-family: var(--font-mono); color: var(--safe-green);">98.4% Optimal</span>
+          </div>
+
+          <div>
+            <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+              <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">Live Serial Stream</span>
+              <span style="font-size: 0.7rem; color: var(--accent-cyan); font-family: var(--font-mono);">COM14 / COM15</span>
+            </div>
+            <div class="serial-log-box" id="serial-console">
+              <div>Connecting to ESP32 stream...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Events Audit Table (MongoDB) -->
+    <div class="events-section">
+      <div class="section-header">
+        <div>
+          <h3>SAFETY AUDIT TRAIL &amp; BREACH LOG (MONGODB)</h3>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">Recorded persistent safety events and emergency stops stored in MongoDB collection `safety_events`</p>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button onclick="fetchEvents()" style="background: rgba(30, 41, 59, 0.7); border: 1px solid var(--panel-border); color: white; padding: 0.4rem 0.85rem; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">
+            ↻ Refresh Log
+          </button>
+          <button onclick="exportEventsCsv()" style="background: rgba(30, 41, 59, 0.7); border: 1px solid var(--panel-border); color: var(--accent-cyan); padding: 0.4rem 0.85rem; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">
+            ⬇ Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Event Type</th>
+              <th>Trigger Source</th>
+              <th>Distance</th>
+              <th>Relay Status</th>
+              <th>Interlock Action</th>
+            </tr>
+          </thead>
+          <tbody id="events-tbody">
+            <tr>
+              <td colspan="6" style="text-align: center; color: var(--text-muted);">Loading persistent safety events from MongoDB...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- MongoDB Configuration Modal -->
+  <div class="modal-overlay" id="mongo-modal">
+    <div class="modal-card">
+      <h3 style="font-family: var(--font-display); font-size: 1.25rem;">Configure MongoDB Database</h3>
+      <p style="font-size: 0.82rem; color: var(--text-muted);">Connect to local MongoDB instance or cloud cluster (e.g. MongoDB Atlas) to store audit logs and telemetry.</p>
+      
+      <div>
+        <label style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-family: var(--font-mono); display: block; margin-bottom: 0.35rem;">MongoDB URI</label>
+        <input type="text" id="mongo-uri-input" class="input-box" value="mongodb://localhost:27017/" placeholder="mongodb://localhost:27017/">
+      </div>
+
+      <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 0.5rem;">
+        <button onclick="closeMongoModal()" style="background: transparent; border: 1px solid var(--panel-border); color: white; padding: 0.6rem 1.2rem; border-radius: 8px; cursor: pointer;">Cancel</button>
+        <button onclick="saveMongoConfig()" style="background: var(--accent-cyan); border: none; color: black; font-weight: 700; padding: 0.6rem 1.2rem; border-radius: 8px; cursor: pointer;">Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Audio synthesizer for E-STOP tactile feedback
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playBeep(freq = 600, duration = 0.15, type = 'square') {
+      try {
+        if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    // Chart.js Setup
+    const ctx = document.getElementById('distanceChart').getContext('2d');
+    const distanceChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: Array(30).fill(''),
+        datasets: [{
+          label: 'Radar Distance (cm)',
+          data: Array(30).fill(180),
+          borderColor: '#06b6d4',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.3,
+          fill: true,
+          backgroundColor: 'rgba(6, 182, 212, 0.08)'
+        }, {
+          label: 'Trip Threshold (150 cm)',
+          data: Array(30).fill(150),
+          borderColor: 'rgba(239, 68, 68, 0.6)',
+          borderWidth: 1.5,
+          borderDash: [5, 5],
+          pointRadius: 0,
+          fill: false
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        scales: {
+          y: {
+            min: 0,
+            max: 300,
+            grid: { color: 'rgba(51, 65, 85, 0.25)' },
+            ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } }
+          },
+          x: { display: false }
+        },
+        plugins: {
+          legend: { labels: { color: '#94a3b8', font: { family: 'Plus Jakarta Sans', size: 11 } } }
+        }
+      }
+    });
+
+    // WebSocket Telemetry Connection
+    let ws = null;
+    function connectWebSocket() {
+      const loc = window.location;
+      // Try /ws/safety first (or fallback to /ws/telemetry)
+      const wsUri = (loc.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + loc.host + '/ws/safety';
+      ws = new WebSocket(wsUri);
+
+      ws.onmessage = function(event) {
+        try {
+          const data = JSON.parse(event.data);
+          updateDashboard(data);
+        } catch (e) {}
+      };
+
+      ws.onclose = function() {
+        setTimeout(connectWebSocket, 1500);
+      };
+    }
+
+    let lastState = 'ARMED_SAFE';
+
+    function updateDashboard(data) {
+      const isTripped = (data.interlock_state === 'EMERGENCY_STOPPED');
+      const banner = document.getElementById('status-banner');
+      const title = document.getElementById('status-title');
+      const desc = document.getElementById('status-desc');
+      const estopBtn = document.getElementById('estop-btn');
+      const relayVal = document.getElementById('val-relay');
+      const humanVal = document.getElementById('val-human');
+
+      if (isTripped) {
+        banner.classList.add('tripped');
+        title.innerHTML = '⚠️ SAFETY INTERLOCK TRIPPED - MACHINE HALTED';
+        desc.innerText = 'Exclusion perimeter breach or emergency stop activated. Stepper drive power cut.';
+        estopBtn.classList.add('latched');
+        relayVal.innerText = 'OPEN (TRIPPED)';
+        relayVal.style.color = '#ef4444';
+        humanVal.innerText = 'BREACH';
+        humanVal.style.color = '#ef4444';
+
+        if (lastState !== 'EMERGENCY_STOPPED') {
+          playBeep(880, 0.4, 'sawtooth');
+          fetchEvents();
+        }
+      } else {
+        banner.classList.remove('tripped');
+        title.innerHTML = 'PERIMETER CLEAR - 3D PRINTER OPERATIONAL';
+        desc.innerText = 'All safety exclusion zones secure. Stepper driver relay interlock closed and energized.';
+        estopBtn.classList.remove('latched');
+        relayVal.innerText = 'CLOSED';
+        relayVal.style.color = '#10b981';
+        humanVal.innerText = 'CLEAR';
+        humanVal.style.color = '#10b981';
+      }
+      lastState = data.interlock_state;
+
+      // Telemetry Cards
+      const distEl = document.getElementById('val-distance');
+      const distVal = Number(data.distance_cm).toFixed(1);
+      distEl.innerHTML = `${distVal} <span style="font-size: 1rem; color: var(--text-muted);">cm</span>`;
+      distEl.style.color = (data.distance_cm <= data.threshold_cm) ? 'var(--alert-red)' : 'var(--accent-cyan)';
+      document.getElementById('sub-distance').innerText = `Trip threshold: ${data.threshold_cm} cm`;
+
+      // Radar Visualizer Blip
+      const blip = document.getElementById('radar-blip');
+      if (data.distance_cm < 280) {
+        blip.classList.add('visible');
+        const norm = Math.min(1.0, data.distance_cm / 280.0);
+        const radius = 18 + norm * 92;
+        const angle = (Date.now() / 1600) % (2 * Math.PI);
+        blip.style.left = `${125 + Math.cos(angle) * radius}px`;
+        blip.style.top = `${125 + Math.sin(angle) * radius}px`;
+        if (data.distance_cm <= data.threshold_cm) {
+          blip.style.background = '#ef4444';
+          blip.style.boxShadow = '0 0 22px #ef4444';
+        } else {
+          blip.style.background = '#06b6d4';
+          blip.style.boxShadow = '0 0 16px #06b6d4';
+        }
+      } else {
+        blip.classList.remove('visible');
+      }
+
+      // Update Chart
+      const chartData = distanceChart.data.datasets[0].data;
+      chartData.push(data.distance_cm);
+      chartData.shift();
+      distanceChart.update();
+
+      // Range badge & slider syncing
+      const slider = document.getElementById('sim-range-slider');
+      const sliderVal = document.getElementById('slider-target-val');
+      if (slider && !isUserDraggingSlider) {
+        slider.value = Math.round(data.distance_cm);
+        if (sliderVal) sliderVal.innerText = `${distVal} cm`;
+      }
+      const badge = document.getElementById('range-mode-badge');
+      if (badge) {
+        if (data.distance_cm <= data.threshold_cm) {
+          badge.innerText = 'PROXIMITY BREACH';
+          badge.style.color = '#f87171';
+          badge.style.borderColor = 'rgba(239,68,68,0.4)';
+          badge.style.background = 'rgba(239,68,68,0.2)';
+        } else {
+          badge.innerText = '100s RANGE (LIVE)';
+          badge.style.color = 'var(--accent-cyan)';
+          badge.style.borderColor = 'rgba(6,182,212,0.3)';
+          badge.style.background = 'rgba(6,182,212,0.15)';
+        }
+      }
+
+      // Hardware Pills
+      const dot14 = document.getElementById('dot-com14');
+      const text14 = document.getElementById('text-com14');
+      if (data.com14 && data.com14.connected) {
+        dot14.className = 'dot';
+        text14.innerText = `ONLINE (${data.com14.port || 'COM14'})`;
+        document.getElementById('diag-com14-packets').innerText = `${data.com14.packets} pkts`;
+      } else {
+        dot14.className = 'dot disconnected';
+        text14.innerText = 'OFFLINE';
+      }
+
+      const dot15 = document.getElementById('dot-com15');
+      const text15 = document.getElementById('text-com15');
+      if (data.com15 && data.com15.connected) {
+        dot15.className = isTripped ? 'dot alert' : 'dot';
+        text15.innerText = isTripped ? 'E-STOPPED' : `ONLINE (${data.com15.port || 'COM15'})`;
+        document.getElementById('diag-com15-status').innerText = isTripped ? 'RELAY OPEN' : 'RELAY CLOSED';
+        document.getElementById('diag-com15-status').style.color = isTripped ? '#ef4444' : '#10b981';
+      } else {
+        dot15.className = 'dot disconnected';
+        text15.innerText = 'OFFLINE';
+      }
+
+      // Signal Diagnostics
+      const sigEl = document.getElementById('diag-signal-pct');
+      if (sigEl && data.signal_strength_pct) {
+        sigEl.innerText = `${data.signal_strength_pct}% Optimal`;
+      }
+
+      // MongoDB Status
+      const dotMongo = document.getElementById('dot-mongo');
+      const textMongo = document.getElementById('text-mongo');
+      if (data.mongo_connected) {
+        dotMongo.className = 'dot';
+        textMongo.innerText = 'MONGODB: ONLINE';
+      } else {
+        dotMongo.className = 'dot disconnected';
+        textMongo.innerText = 'MONGODB: LOCAL CACHE';
+      }
+
+      // Raw Serial Console
+      if (data.raw_logs && data.raw_logs.length) {
+        const consoleEl = document.getElementById('serial-console');
+        consoleEl.innerHTML = data.raw_logs.map(l => `<div>${l}</div>`).join('');
+        consoleEl.scrollTop = consoleEl.scrollHeight;
+      }
+    }
+
+    let isUserDraggingSlider = false;
+
+    // Simulation controls
+    function setSimDistance(val) {
+      isUserDraggingSlider = false;
+      const slider = document.getElementById('sim-range-slider');
+      if (slider) slider.value = val;
+      const sliderVal = document.getElementById('slider-target-val');
+      if (sliderVal) sliderVal.innerText = `${val} cm`;
+      fetch('/api/safety/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ distance: parseFloat(val) })
+      }).then(() => fetchEvents());
+    }
+
+    function onSliderChange(val) {
+      isUserDraggingSlider = true;
+      const sliderVal = document.getElementById('slider-target-val');
+      if (sliderVal) sliderVal.innerText = `${val} cm`;
+      fetch('/api/safety/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ distance: parseFloat(val) })
+      }).then(() => {
+        setTimeout(() => { isUserDraggingSlider = false; }, 3500);
+      });
+    }
+
+    function triggerIntruderWalk() {
+      playBeep(440, 0.25, 'triangle');
+      fetch('/api/safety/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'intruder' })
+      });
+    }
+
+    // Trigger E-STOP
+    function triggerManualEstop() {
+      playBeep(300, 0.2, 'sawtooth');
+      fetch('/api/safety/emergency-stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trigger: 'DASHBOARD_E_STOP_BUTTON' })
+      }).then(() => fetchEvents());
+    }
+
+    // Request Re-Arm / Resume
+    function requestResume() {
+      playBeep(1200, 0.25, 'sine');
+      fetch('/api/safety/resume', { method: 'POST' }).then(() => fetchEvents());
+    }
+
+    // Simulate proximity breach
+    function simulateBreach() {
+      playBeep(450, 0.2, 'square');
+      fetch('/api/safety/emergency-stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trigger: 'SIMULATED_PERSON_PROXIMITY_32cm' })
+      }).then(() => fetchEvents());
+    }
+
+    let allLoadedEvents = [];
+
+    // Fetch Events Audit Trail from MongoDB
+    function fetchEvents() {
+      fetch('/api/safety/events')
+        .then(r => r.json())
+        .then(data => {
+          allLoadedEvents = data.events || [];
+          const tbody = document.getElementById('events-tbody');
+          if (!allLoadedEvents.length) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No safety events logged yet in MongoDB.</td></tr>';
+            return;
+          }
+          tbody.innerHTML = allLoadedEvents.map(ev => {
+            const isHalt = (ev.event_type === 'EMERGENCY_STOP');
+            const badgeClass = isHalt ? 'badge-danger' : 'badge-success';
+            const timeStr = new Date(ev.timestamp).toLocaleTimeString();
+            return `
+              <tr>
+                <td>${timeStr}</td>
+                <td><span class="badge ${badgeClass}">${ev.event_type}</span></td>
+                <td>${ev.trigger_source}</td>
+                <td>${ev.distance_cm ? Number(ev.distance_cm).toFixed(1) + ' cm' : 'N/A'}</td>
+                <td>${ev.relay_state}</td>
+                <td><b style="color: ${isHalt ? '#f87171' : '#34d399'}">${ev.interlock_state}</b></td>
+              </tr>
+            `;
+          }).join('');
+        });
+    }
+
+    // Export CSV
+    function exportEventsCsv() {
+      if (!allLoadedEvents.length) {
+        alert("No events to export.");
+        return;
+      }
+      let csv = "Timestamp,EventType,TriggerSource,DistanceCm,RelayState,InterlockState\n";
+      allLoadedEvents.forEach(e => {
+        csv += `"${e.timestamp}","${e.event_type}","${e.trigger_source}","${e.distance_cm || ''}","${e.relay_state}","${e.interlock_state}"\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `safety_audit_${Date.now()}.csv`;
+      a.click();
+    }
+
+    // MongoDB Modal Handlers
+    function openMongoModal() {
+      document.getElementById('mongo-modal').classList.add('active');
+    }
+    function closeMongoModal() {
+      document.getElementById('mongo-modal').classList.remove('active');
+    }
+    function saveMongoConfig() {
+      const uri = document.getElementById('mongo-uri-input').value.trim();
+      fetch('/api/safety/config/mongo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uri: uri })
+      })
+      .then(r => r.json())
+      .then(res => {
+        closeMongoModal();
+        if (res.connected) {
+          alert('MongoDB Connected Successfully!');
+        } else {
+          alert('Could not reach MongoDB at that URI. Falling back to persistent local storage.');
+        }
+      });
+    }
+
+    // Initialization
+    window.addEventListener('DOMContentLoaded', () => {
+      connectWebSocket();
+      fetchEvents();
+      setInterval(fetchEvents, 5000);
+    });
+  </script>
+</body>
+</html>

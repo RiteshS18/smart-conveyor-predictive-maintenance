@@ -9,10 +9,12 @@ import threading
 import time
 from contextlib import asynccontextmanager
 
+from datetime import datetime
+from typing import Optional
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from .alerts import AlertEngine
 from .config import CLASSES, FRONTEND_DIR, IMAGES_DIR, MODELS_DIR, SNAP_DIR, settings_store
@@ -25,6 +27,13 @@ from .sensors.simulator import Simulator
 from .training import trainer
 from .video import VideoService, make_placeholder
 from .vision.detector import Detector
+from .safety_hub import (
+    mongo_supervisor,
+    safety_bridge,
+    system_state,
+    connected_safety_clients,
+    safety_ws_broadcast_loop,
+)
 from sqlalchemy import select
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -58,21 +67,28 @@ async def lifespan(_app: FastAPI):
     threading.Thread(target=predictor.load_or_bootstrap, daemon=True).start()
     if s.mqtt_enabled:
         mqtt.start(s.mqtt_host, s.mqtt_port, s.mqtt_topic)
+    safety_bridge.start()
+    safety_task = asyncio.create_task(safety_ws_broadcast_loop())
     task = asyncio.create_task(monitor.run())
     yield
     task.cancel()
+    safety_task.cancel()
+    safety_bridge.stop()
     video.stop()
     mqtt.stop()
+    mongo_supervisor.close()
 
 
-app = FastAPI(title="Conveyor Belt Health Monitor", lifespan=lifespan)
+app = FastAPI(title="3DCP Guard - 3D Cement Printing & Extrusion SCADA", lifespan=lifespan)
 
 
 # ------------------------------------------------------------------ stream / video
 @app.post("/api/stream/connect")
 def stream_connect(body: StreamConnect):
-    store.update({"stream_url": body.url})
-    video.start(body.url)
+    clean = body.url.strip()
+    store.update({"stream_url": clean})
+    video.start(clean)
+    time.sleep(0.35)
     return video.status()
 
 
@@ -87,22 +103,46 @@ def stream_status():
     return video.status()
 
 
+_cached_devices = None
+_cached_devices_ts = 0.0
+
+
+@app.get("/api/stream/devices")
+def stream_devices():
+    global _cached_devices, _cached_devices_ts
+    now = time.time()
+    if _cached_devices is not None and (now - _cached_devices_ts < 15.0):
+        return {"devices": _cached_devices}
+    devs = [
+        {"id": "sim", "name": "🏗️ 3DCP Extrusion Feed (Live Demo)"},
+        {"id": "sample_good", "name": "✅ 3DCP Nominal Print (Sample TIFF)"},
+        {"id": "sample_bad", "name": "⚠️ 3DCP Defective Print (Sample TIFF)"},
+    ]
+    import cv2
+    import os
+    for idx in range(2):
+        try:
+            cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY)
+            if cap.isOpened():
+                ok, _ = cap.read()
+                if ok:
+                    devs.append({"id": str(idx), "name": f"📷 Physical Webcam #{idx}"})
+                cap.release()
+        except Exception:
+            pass
+    _cached_devices = devs
+    _cached_devices_ts = now
+    return {"devices": devs}
+
+
 @app.get("/video_feed")
 async def video_feed():
     async def gen():
-        last_text, placeholder = "", b""
         while True:
             st = video
-            if st.latest_jpeg and st.connected and time.time() - st.last_frame_ts < 3:
-                jpg = st.latest_jpeg
-            else:
-                text = ("Connecting..." if st.running and not st.last_error else
-                        st.last_error if st.running else "No stream connected")
-                if text != last_text:
-                    last_text, placeholder = text, make_placeholder(text[:48])
-                jpg = placeholder
+            jpg = st.latest_jpeg if st.latest_jpeg else make_placeholder("Initializing Gantry Cam...")
             yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
-            await asyncio.sleep(0.04)
+            await asyncio.sleep(0.033)  # ~30 fps
     return StreamingResponse(
         gen(),
         media_type="multipart/x-mixed-replace; boundary=frame",
@@ -114,12 +154,7 @@ async def video_feed():
 @app.get("/api/stream/frame")
 def single_frame():
     st = video
-    if st.latest_jpeg and st.connected and time.time() - st.last_frame_ts < 3:
-        jpg = st.latest_jpeg
-    else:
-        text = ("Connecting..." if st.running and not st.last_error else
-                st.last_error if st.running else "No stream connected")
-        jpg = make_placeholder(text[:48])
+    jpg = st.latest_jpeg if st.latest_jpeg else make_placeholder("Initializing Gantry Cam...")
     return Response(
         content=jpg,
         media_type="image/jpeg",
@@ -311,6 +346,35 @@ def post_labels(image: str, body: LabelsIn):
     return {"ok": True}
 
 
+@app.post("/api/autolabel/{image}")
+def auto_label(image: str):
+    """Run the current detector on a dataset image and return boxes in normalised YOLO format."""
+    import cv2 as _cv2
+    try:
+        img_path = trainer.safe_image_path(image)
+    except FileNotFoundError:
+        raise HTTPException(404, "Image not found")
+    frame = _cv2.imread(str(img_path))
+    if frame is None:
+        raise HTTPException(400, "Cannot decode image")
+    s = store.get()
+    dets = detector.detect(frame, s.conf_threshold)
+    h, w = frame.shape[:2]
+    boxes = []
+    for d in dets:
+        x1, y1, x2, y2 = d["box"]
+        cx = ((x1 + x2) / 2.0) / w
+        cy = ((y1 + y2) / 2.0) / h
+        bw = (x2 - x1) / w
+        bh = (y2 - y1) / h
+        cls_name = d["cls"]
+        cls_idx = CLASSES.index(cls_name) if cls_name in CLASSES else 0
+        boxes.append({"cls": cls_idx, "cx": round(cx, 6), "cy": round(cy, 6),
+                      "w": round(bw, 6), "h": round(bh, 6),
+                      "conf": d["conf"], "cls_name": cls_name})
+    return {"boxes": boxes, "classes": CLASSES, "frame_size": [w, h]}
+
+
 # ------------------------------------------------------------------ training / models
 @app.post("/api/train/start")
 def train_start(p: TrainParams):
@@ -348,6 +412,176 @@ def model_unload():
 @app.get("/api/state")
 def state():
     return monitor.snapshot()
+
+
+# ------------------------------------------------------------------ hardware safety & e-stop
+class SafetyStopIn(BaseModel):
+    trigger: Optional[str] = "DASHBOARD_E_STOP_BUTTON"
+
+
+class SafetyMongoConfigIn(BaseModel):
+    uri: str
+
+
+@app.get("/labeller")
+@app.get("/labeller.html")
+def get_labeller_page():
+    page_path = FRONTEND_DIR / "labeller.html"
+    if page_path.exists():
+        return FileResponse(page_path)
+    raise HTTPException(404, "Labeller page not found")
+
+
+@app.get("/safety")
+@app.get("/safety.html")
+def get_safety_page():
+    page_path = FRONTEND_DIR / "safety.html"
+    if page_path.exists():
+        return FileResponse(page_path)
+    raise HTTPException(404, "Safety page not found")
+
+
+@app.get("/api/safety/status")
+@app.get("/api/status")
+def safety_status():
+    return {
+        "state": system_state,
+        "mongo": {
+            "connected": mongo_supervisor.connected,
+            "uri": mongo_supervisor.uri,
+            "total_events": system_state["total_events"],
+        },
+    }
+
+
+@app.post("/api/safety/emergency-stop")
+@app.post("/api/emergency-stop")
+def safety_emergency_stop(body: Optional[SafetyStopIn] = None):
+    trigger = body.trigger if body and body.trigger else "DASHBOARD_E_STOP_BUTTON"
+    safety_bridge.trigger_emergency_stop(trigger)
+    return {
+        "status": "success",
+        "interlock_state": system_state["interlock_state"],
+        "relay_state": system_state["relay_state"],
+    }
+
+
+@app.post("/api/safety/resume")
+@app.post("/api/resume")
+def safety_resume():
+    safety_bridge.reset_interlock("DASHBOARD_OPERATOR_RESUME")
+    return {
+        "status": "success",
+        "interlock_state": system_state["interlock_state"],
+        "relay_state": system_state["relay_state"],
+    }
+
+
+class SafetySimulateIn(BaseModel):
+    mode: Optional[str] = None
+    distance: Optional[float] = None
+
+
+@app.post("/api/safety/simulate")
+def safety_simulate(body: Optional[SafetySimulateIn] = None):
+    mode = body.mode if body else None
+    distance = body.distance if body else None
+    if mode == "intruder":
+        safety_bridge.start_intruder_sim()
+    elif mode == "trip":
+        safety_bridge.set_manual_distance(32.5, duration=15.0)
+    elif mode == "safe":
+        safety_bridge.intruder_sim_active = False
+        safety_bridge.manual_override_dist = None
+        safety_bridge.reset_interlock("SIMULATED_MANUAL_RESET")
+    elif distance is not None:
+        safety_bridge.set_manual_distance(distance, duration=15.0)
+    return {
+        "status": "ok",
+        "distance": system_state["distance_cm"],
+        "interlock_state": system_state["interlock_state"],
+        "relay_state": system_state["relay_state"]
+    }
+
+
+@app.get("/api/safety/events")
+@app.get("/api/events")
+def safety_events(limit: int = 50):
+    events = mongo_supervisor.get_recent_events(limit=min(limit, 200))
+    return {"events": events, "count": len(events), "mongo_connected": mongo_supervisor.connected}
+
+
+@app.post("/api/safety/config/mongo")
+@app.post("/api/config/mongo")
+def safety_config_mongo(body: SafetyMongoConfigIn):
+    connected = mongo_supervisor.connect(body.uri)
+    return {"status": "connected" if connected else "failed", "uri": mongo_supervisor.uri, "connected": connected}
+
+
+@app.websocket("/ws/safety")
+@app.websocket("/ws/telemetry")
+async def ws_safety(ws: WebSocket):
+    await ws.accept()
+    connected_safety_clients.add(ws)
+    try:
+        await ws.send_json({
+            "timestamp": datetime.now().isoformat(),
+            "interlock_state": system_state["interlock_state"],
+            "machine_running": system_state["machine_running"],
+            "human_detected": system_state["human_detected"],
+            "distance_cm": system_state["distance_cm"],
+            "threshold_cm": system_state["threshold_cm"],
+            "relay_state": system_state["relay_state"],
+            "com14": system_state["com14_status"],
+            "com15": system_state["com15_status"],
+            "mongo_connected": mongo_supervisor.connected,
+            "raw_logs": system_state["raw_logs"][-15:],
+        })
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        connected_safety_clients.discard(ws)
+    except Exception:
+        connected_safety_clients.discard(ws)
+
+
+class DefectSimIn(BaseModel):
+    defect: str  # optimal | tearing | slump | dry | z_drift
+
+
+class OverlaySetIn(BaseModel):
+    overlay: str  # defects | thickness | orientation | curvature | nozzle_gap | skeleton | raw
+
+
+@app.post("/api/defect/simulate")
+@app.post("/api/simulate_defect")
+def simulate_defect(body: DefectSimIn):
+    monitor.set_defect(body.defect)
+    return {"ok": True, "defect": monitor.active_defect, "telemetry": monitor._compute_concrete_telemetry()}
+
+
+@app.post("/api/overlay/set")
+@app.post("/api/set_overlay")
+def set_overlay(body: OverlaySetIn):
+    monitor.set_overlay(body.overlay)
+    return {"ok": True, "overlay": monitor.overlay_mode}
+
+
+@app.post("/api/safety/reset")
+def safety_reset_all():
+    monitor.reset_all_normal()
+    return {
+        "ok": True,
+        "interlock_state": system_state["interlock_state"],
+        "machine_running": system_state["machine_running"],
+        "relay_state": system_state["relay_state"],
+        "defect": monitor.active_defect
+    }
+
+
+@app.get("/api/concrete_telemetry")
+def get_concrete_telemetry():
+    return monitor._compute_concrete_telemetry()
 
 
 # ------------------------------------------------------------------ static

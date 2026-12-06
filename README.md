@@ -1,27 +1,20 @@
-# ConveyorGuard - Conveyor Belt Health Monitoring & Predictive Maintenance
+# 3DCP Guard - 3D Cement Printing & Extrusion Telemetry SCADA
 
-Phone/IP camera + computer vision + sensors + ML. Paste a camera URL in the web dashboard and get live
-annotated video, belt-misalignment and dust estimates, a Belt Health Score, alerts and a failure-risk
-prediction. Data collection, training and model hot-swap are built into the UI.
+Nozzle/IP camera + computer vision + sensors + ML. Connect an extrusion camera in the web dashboard to get live
+annotated video, bead-misalignment and layer slump estimates, a Print Health Score, alerts and tool failure-risk
+prediction. Data collection, training, and model hot-swap are built into the UI.
 
-> **Status: working base (v0.1).** See `NEXT_STEPS.md` for what is done and what to build next.
+> **Status: working base (v0.1).** 3D Concrete & Cement Extrusion Telemetry SCADA.
 
 ## Quick start
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements.txt      # ultralytics pulls in PyTorch (large download)
-uvicorn backend.main:app --reload
+uvicorn backend.main:app --reload --port 8000
 ```
 Open **http://localhost:8000**.
 
-No phone handy? Generate a synthetic belt video and use its full path as the stream URL:
-```bash
-python scripts/make_test_video.py
-```
-Then **Settings -> Enable simulator** to get fake sensor data, and **Inject fault** to watch the
-health score drop, alerts fire and the failure risk rise.
+Then **Settings -> Enable simulator** to get simulated extrusion and sensor data, and **Inject fault** to watch the
+print health score drop, extrusion alerts fire and the failure risk rise.
 
 ## Connect the phone camera
 1. Install **IP Webcam** (Android) -> *Start server*. Phone and PC must be on the same Wi-Fi.

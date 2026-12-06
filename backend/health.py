@@ -60,9 +60,9 @@ def compute_health(vision: Optional[dict], sensors: Optional[dict], s: Settings)
 
 
 def compute_lifespan(health_score: float, sensors: Optional[dict] = None, vision: Optional[dict] = None) -> dict:
-    """Computes estimated conveyor belt operational lifespan in days, months, and years
+    """Computes estimated 3DCP nozzle and extruder tool operational lifespan in days, months, and years
     based on nominal design life (3.4 years / ~1250 operational days) adjusted by
-    health score, load stress, vibration, and detected defect severity."""
+    print health score, pump load stress, printhead vibration, and detected defect severity."""
     base_days = 1250.0
     h = max(1.0, min(100.0, float(health_score)))
     health_factor = (h / 100.0) ** 1.8
@@ -97,7 +97,7 @@ def compute_lifespan(health_score: float, sensors: Optional[dict] = None, vision
     else:
         main_text = f"{int(days)} Days"
 
-    condition = "Optimal Condition" if h >= 80 else "Moderate Wear" if h >= 50 else "High Degradation" if h >= 25 else "Critical Replacement"
+    condition = "Optimal Extrusion" if h >= 80 else "Moderate Wear" if h >= 50 else "High Degradation" if h >= 25 else "Critical Tool Replacement"
 
     return {
         "days": int(days),

@@ -21,16 +21,19 @@ FRONTEND_DIR = ROOT / "frontend"
 for _d in (DATA_DIR, MODELS_DIR, IMAGES_DIR, LABELS_DIR, UPLOADS_DIR, SNAP_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-# Defect classes the custom YOLO model is expected to learn (order = class id).
-CLASSES = ["crack", "worn_out", "tear", "joint_damage", "dust_spillage", "edge_fraying"]
+# Defect classes for 3D Cement Printing vision inspection
+CLASSES = ["crack", "slump_collapse", "layer_tear", "cold_joint", "porosity_void", "over_extrusion"]
 # How much each defect class hurts the health score (0..1).
-SEVERITY = {"tear": 1.0, "joint_damage": 1.0, "crack": 0.6, "worn_out": 0.4, "edge_fraying": 0.5, "dust_spillage": 0.3}
+SEVERITY = {
+    "layer_tear": 1.0, "cold_joint": 1.0, "crack": 0.6, "slump_collapse": 0.7, "porosity_void": 0.5, "over_extrusion": 0.4,
+    "tear": 1.0, "joint_damage": 1.0, "worn_out": 0.4, "edge_fraying": 0.5, "dust_spillage": 0.3,
+}
 SENSOR_KEYS = ["temperature", "vibration", "load", "speed", "tension"]
 
 
 class Settings(BaseModel):
     # --- video / vision ---
-    stream_url: str = ""
+    stream_url: str = "sim"
     belt_orientation: str = Field("vertical", pattern="^(vertical|horizontal)$")
     roi: Optional[List[float]] = None          # [x, y, w, h] normalised 0..1, None = full frame
     conf_threshold: float = Field(0.4, ge=0.01, le=0.99)
@@ -66,7 +69,7 @@ class Settings(BaseModel):
     mqtt_enabled: bool = False
     mqtt_host: str = "localhost"
     mqtt_port: int = 1883
-    mqtt_topic: str = "conveyor/sensors"
+    mqtt_topic: str = "cement3d/sensors"
 
 
 class SettingsStore:

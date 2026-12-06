@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3DCP Guard — Defect Labeller</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* ---- labeller-specific styles ---- */
+    :root {
+      --lb-accent: #ff9f1c;
+      --lb-canvas-bg: #0d1117;
+    }
+
+    body {
+      overflow: hidden;
+    }
+
+    .lb-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 16px;
+      background: var(--panel);
+      border-bottom: 2px solid var(--lb-accent);
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .lb-topbar .brand {
+      font-size: 16px;
+    }
+
+    .lb-topbar .lb-nav {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .lb-topbar .lb-nav button {
+      padding: 5px 12px;
+      font-size: 12px;
+    }
+
+    .lb-topbar .lb-info {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .lb-layout {
+      display: flex;
+      height: calc(100vh - 50px);
+    }
+
+    /* --- sidebar --- */
+    .lb-sidebar {
+      width: 280px;
+      min-width: 240px;
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+
+    .lb-sidebar h3 {
+      margin: 0;
+      padding: 12px 14px 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--muted);
+    }
+
+    .lb-class-list {
+      padding: 0 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .lb-class-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      border: 1px solid var(--line);
+      background: var(--panel2);
+      color: var(--text);
+      transition: all .15s;
+    }
+
+    .lb-class-btn:hover {
+      border-color: var(--muted);
+    }
+
+    .lb-class-btn.active {
+      border-color: var(--lb-accent);
+      background: rgba(255, 159, 28, 0.1);
+      color: var(--lb-accent);
+      font-weight: 600;
+    }
+
+    .lb-class-btn .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    .lb-class-btn kbd {
+      font-size: 10px;
+      padding: 1px 5px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    /* --- boxes list --- */
+    .lb-box-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 10px 10px;
+    }
+
+    .lb-box-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 5px;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      margin-bottom: 3px;
+      background: var(--panel2);
+      border: 1px solid var(--line);
+    }
+
+    .lb-box-item:hover {
+      border-color: var(--muted);
+    }
+
+    .lb-box-item.selected {
+      border-color: var(--lb-accent);
+      background: rgba(255, 159, 28, 0.08);
+    }
+
+    .lb-box-item .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .lb-box-item .del-box {
+      margin-left: auto;
+      background: none;
+      border: none;
+      color: var(--red);
+      cursor: pointer;
+      font-size: 14px;
+      padding: 0 4px;
+      opacity: 0.5;
+    }
+
+    .lb-box-item .del-box:hover {
+      opacity: 1;
+    }
+
+    /* --- sidebar footer --- */
+    .lb-sidebar-footer {
+      padding: 10px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .lb-sidebar-footer button {
+      width: 100%;
+      font-size: 12px;
+      padding: 6px;
+    }
+
+    /* --- canvas area --- */
+    .lb-canvas-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--lb-canvas-bg);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .lb-canvas-wrap canvas {
+      cursor: crosshair;
+      border-radius: 4px;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
+    }
+
+    /* --- thumbnail strip --- */
+    .lb-strip {
+      display: flex;
+      gap: 4px;
+      padding: 6px 10px;
+      background: var(--panel);
+      border-top: 1px solid var(--line);
+      overflow-x: auto;
+      min-height: 56px;
+      align-items: center;
+    }
+
+    .lb-strip img {
+      width: 60px;
+      height: 40px;
+      object-fit: cover;
+      border-radius: 4px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      opacity: 0.6;
+      transition: all .15s;
+    }
+
+    .lb-strip img:hover {
+      opacity: 0.9;
+    }
+
+    .lb-strip img.active {
+      border-color: var(--lb-accent);
+      opacity: 1;
+    }
+
+    .lb-strip img.labeled {
+      border-color: var(--green);
+      opacity: 0.85;
+    }
+
+    .lb-strip img.active.labeled {
+      border-color: var(--lb-accent);
+    }
+
+    /* --- toast notification --- */
+    .lb-toast {
+      position: fixed;
+      bottom: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--panel);
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 8px 20px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 999;
+      opacity: 0;
+      transition: opacity .3s;
+      pointer-events: none;
+    }
+
+    .lb-toast.show {
+      opacity: 1;
+    }
+
+    /* shortcuts help overlay */
+    .lb-help-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+
+    .lb-help-overlay.hidden {
+      display: none;
+    }
+
+    .lb-help-box {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 24px 30px;
+      max-width: 420px;
+      width: 90%;
+    }
+
+    .lb-help-box h3 {
+      margin: 0 0 14px;
+      font-size: 16px;
+      color: var(--text);
+    }
+
+    .lb-help-box table {
+      width: 100%;
+    }
+
+    .lb-help-box td {
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+
+    .lb-help-box td:first-child {
+      font-weight: 600;
+      color: var(--lb-accent);
+      white-space: nowrap;
+    }
+
+    @media(max-width:768px) {
+      .lb-sidebar {
+        width: 220px;
+        min-width: 180px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="lb-topbar">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="brand">🏗️ 3DCP<span>Guard</span></div>
+      <span style="font-size:12px;color:var(--muted)">Defect Labelling Tool</span>
+    </div>
+    <div class="lb-nav">
+      <button id="btn-prev" title="Previous image (A)">◀ Prev</button>
+      <span id="lb-counter" class="muted small">0 / 0</span>
+      <button id="btn-next" title="Next image (D)">Next ▶</button>
+    </div>
+    <div class="lb-info">
+      <span id="lb-img-name">—</span>
+      <span id="lb-img-size" class="muted">—</span>
+      <button id="btn-help" style="padding:3px 10px;font-size:12px" title="Keyboard shortcuts (?)">⌨ Shortcuts</button>
+      <a href="/" class="btn" style="padding:4px 12px;font-size:12px;text-decoration:none">← Dashboard</a>
+    </div>
+  </div>
+
+  <div class="lb-layout">
+    <div class="lb-sidebar">
+      <h3>Defect Classes</h3>
+      <div class="lb-class-list" id="class-list"></div>
+
+      <h3 style="margin-top:14px">Bounding Boxes</h3>
+      <div class="lb-box-list" id="box-list">
+        <div class="muted small" style="padding:10px">Draw boxes on the image to label defects.</div>
+      </div>
+
+      <div class="lb-sidebar-footer">
+        <button id="btn-auto" class="primary" title="Run current model on this image (R)">🤖 Auto-Label (Model)</button>
+        <button id="btn-clear" title="Remove all boxes (C)">🗑 Clear All Boxes</button>
+        <button id="btn-save" class="primary" title="Save labels (S / Ctrl+S)">💾 Save Labels</button>
+        <button id="btn-no-defects" title="Mark as no defects and save (N)">✅ No Defects (Save Empty)</button>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;flex:1">
+      <div class="lb-canvas-wrap" id="canvas-wrap">
+        <canvas id="canvas"></canvas>
+      </div>
+      <div class="lb-strip" id="strip"></div>
+    </div>
+  </div>
+
+  <div class="lb-toast" id="toast"></div>
+
+  <!-- Shortcuts Help -->
+  <div class="lb-help-overlay hidden" id="help-overlay">
+    <div class="lb-help-box">
+      <h3>⌨ Keyboard Shortcuts</h3>
+      <table>
+        <tr><td>1-6</td><td>Select defect class</td></tr>
+        <tr><td>A / ←</td><td>Previous image</td></tr>
+        <tr><td>D / →</td><td>Next image</td></tr>
+        <tr><td>S / Ctrl+S</td><td>Save labels</td></tr>
+        <tr><td>R</td><td>Auto-label (run model)</td></tr>
+        <tr><td>C</td><td>Clear all boxes</td></tr>
+        <tr><td>N</td><td>No defects (save empty)</td></tr>
+        <tr><td>Delete / Backspace</td><td>Delete selected box</td></tr>
+        <tr><td>Esc</td><td>Cancel drawing / deselect / close help</td></tr>
+        <tr><td>?</td><td>Toggle this help</td></tr>
+      </table>
+      <div style="margin-top:14px;text-align:right">
+        <button id="btn-close-help" style="padding:4px 16px;font-size:13px">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       3DCP Guard — In-Browser Defect Labelling Tool
+       ============================================================ */
+    const $ = (s, el = document) => el.querySelector(s);
+    const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+    async function api(path, method = 'GET', body) {
+      const r = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+      if (!r.ok) { let m = r.statusText; try { const j = await r.json(); m = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch (_) { } throw new Error(m); }
+      return r.json();
+    }
+
+    // ---- state ----
+    let CLASSES = [];
+    const CLASS_COLORS = [
+      '#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#a855f7',
+      '#ec4899', '#14b8a6', '#f43f5e', '#6366f1'
+    ];
+    let images = [];      // [{name, url, labeled}]
+    let currentIdx = -1;
+    let currentImg = null; // HTMLImageElement
+    let boxes = [];        // [{cls, cx, cy, w, h}]  normalised
+    let selectedBox = -1;
+    let activeClass = 0;
+    let drawing = false;
+    let drawStart = null;  // {x, y} in image coords
+    let drawEnd = null;
+    let dirty = false;
+
+    // ---- canvas setup ----
+    const canvas = $('#canvas');
+    const ctx = canvas.getContext('2d');
+    const wrap = $('#canvas-wrap');
+
+    function fitCanvas() {
+      if (!currentImg) return;
+      const wrapW = wrap.clientWidth - 40;
+      const wrapH = wrap.clientHeight - 40;
+      const imgR = currentImg.naturalWidth / currentImg.naturalHeight;
+      let cw, ch;
+      if (wrapW / wrapH > imgR) {
+        ch = Math.min(wrapH, currentImg.naturalHeight);
+        cw = ch * imgR;
+      } else {
+        cw = Math.min(wrapW, currentImg.naturalWidth);
+        ch = cw / imgR;
+      }
+      canvas.width = Math.round(cw);
+      canvas.height = Math.round(ch);
+      render();
+    }
+
+    // ---- rendering ----
+    function render() {
+      if (!currentImg) {
+        ctx.fillStyle = '#0d1117';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#8794a6';
+        ctx.font = '16px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('No image loaded', canvas.width / 2, canvas.height / 2);
+        return;
+      }
+      ctx.drawImage(currentImg, 0, 0, canvas.width, canvas.height);
+
+      // draw existing boxes
+      boxes.forEach((b, i) => {
+        const rx = (b.cx - b.w / 2) * canvas.width;
+        const ry = (b.cy - b.h / 2) * canvas.height;
+        const rw = b.w * canvas.width;
+        const rh = b.h * canvas.height;
+        const col = CLASS_COLORS[b.cls % CLASS_COLORS.length];
+        const isSel = i === selectedBox;
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = isSel ? 3 : 2;
+        ctx.strokeRect(rx, ry, rw, rh);
+
+        // fill with transparency
+        ctx.fillStyle = col + (isSel ? '30' : '18');
+        ctx.fillRect(rx, ry, rw, rh);
+
+        // corner accents
+        const clen = Math.max(5, Math.min(14, rw / 6, rh / 6));
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = col;
+        // TL
+        ctx.beginPath(); ctx.moveTo(rx, ry + clen); ctx.lineTo(rx, ry); ctx.lineTo(rx + clen, ry); ctx.stroke();
+        // TR
+        ctx.beginPath(); ctx.moveTo(rx + rw - clen, ry); ctx.lineTo(rx + rw, ry); ctx.lineTo(rx + rw, ry + clen); ctx.stroke();
+        // BL
+        ctx.beginPath(); ctx.moveTo(rx, ry + rh - clen); ctx.lineTo(rx, ry + rh); ctx.lineTo(rx + clen, ry + rh); ctx.stroke();
+        // BR
+        ctx.beginPath(); ctx.moveTo(rx + rw - clen, ry + rh); ctx.lineTo(rx + rw, ry + rh); ctx.lineTo(rx + rw, ry + rh - clen); ctx.stroke();
+
+        // label
+        const clsName = (CLASSES[b.cls] || `class ${b.cls}`).replace(/_/g, ' ').toUpperCase();
+        const label = clsName + (b.conf != null ? ` ${Math.round(b.conf * 100)}%` : '');
+        ctx.font = 'bold 11px system-ui';
+        const tw = ctx.measureText(label).width;
+        const lh = 16;
+        const lx = rx, ly = ry - lh - 2;
+        if (ly >= 0) {
+          ctx.fillStyle = col;
+          ctx.fillRect(lx, ly, tw + 8, lh);
+          ctx.fillStyle = '#000';
+          ctx.fillText(label, lx + 4, ly + 12);
+        } else {
+          ctx.fillStyle = col;
+          ctx.fillRect(lx, ry, tw + 8, lh);
+          ctx.fillStyle = '#000';
+          ctx.fillText(label, lx + 4, ry + 12);
+        }
+      });
+
+      // draw in-progress rectangle
+      if (drawing && drawStart && drawEnd) {
+        const sx = drawStart.x * canvas.width;
+        const sy = drawStart.y * canvas.height;
+        const ex = drawEnd.x * canvas.width;
+        const ey = drawEnd.y * canvas.height;
+        const col = CLASS_COLORS[activeClass % CLASS_COLORS.length];
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(sx, sy, ex - sx, ey - sy);
+        ctx.setLineDash([]);
+        ctx.fillStyle = col + '18';
+        ctx.fillRect(sx, sy, ex - sx, ey - sy);
+      }
+    }
+
+    // ---- mouse events on canvas ----
+    function canvasCoords(e) {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+        y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))
+      };
+    }
+
+    canvas.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const p = canvasCoords(e);
+      // Check if clicking on existing box
+      const hitIdx = hitTestBox(p.x, p.y);
+      if (hitIdx >= 0 && !e.shiftKey) {
+        selectedBox = hitIdx;
+        renderBoxList();
+        render();
+        return;
+      }
+      // Start drawing
+      drawing = true;
+      drawStart = p;
+      drawEnd = p;
+      selectedBox = -1;
+      renderBoxList();
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      if (!drawing) return;
+      drawEnd = canvasCoords(e);
+      render();
+    });
+
+    canvas.addEventListener('mouseup', e => {
+      if (!drawing) return;
+      drawing = false;
+      drawEnd = canvasCoords(e);
+      // min size threshold
+      const w = Math.abs(drawEnd.x - drawStart.x);
+      const h = Math.abs(drawEnd.y - drawStart.y);
+      if (w > 0.008 && h > 0.008) {
+        const cx = (drawStart.x + drawEnd.x) / 2;
+        const cy = (drawStart.y + drawEnd.y) / 2;
+        const minX = Math.min(drawStart.x, drawEnd.x);
+        const minY = Math.min(drawStart.y, drawEnd.y);
+        boxes.push({
+          cls: activeClass,
+          cx: round6(minX + w / 2),
+          cy: round6(minY + h / 2),
+          w: round6(w),
+          h: round6(h)
+        });
+        selectedBox = boxes.length - 1;
+        dirty = true;
+        renderBoxList();
+      }
+      drawStart = drawEnd = null;
+      render();
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      if (drawing) {
+        drawing = false;
+        drawStart = drawEnd = null;
+        render();
+      }
+    });
+
+    function hitTestBox(nx, ny) {
+      // Reverse order so top-drawn box is picked first
+      for (let i = boxes.length - 1; i >= 0; i--) {
+        const b = boxes[i];
+        const x0 = b.cx - b.w / 2, x1 = b.cx + b.w / 2;
+        const y0 = b.cy - b.h / 2, y1 = b.cy + b.h / 2;
+        if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) return i;
+      }
+      return -1;
+    }
+
+    function round6(v) { return Math.round(v * 1e6) / 1e6; }
+
+    // ---- class list ----
+    function renderClassList() {
+      const el = $('#class-list');
+      el.innerHTML = CLASSES.map((name, i) => {
+        const col = CLASS_COLORS[i % CLASS_COLORS.length];
+        return `<button class="lb-class-btn${i === activeClass ? ' active' : ''}" data-cls="${i}">
+          <span class="dot" style="background:${col}"></span>
+          ${name.replace(/_/g, ' ')}
+          <kbd>${i + 1}</kbd>
+        </button>`;
+      }).join('');
+    }
+
+    $('#class-list').addEventListener('click', e => {
+      const btn = e.target.closest('[data-cls]');
+      if (!btn) return;
+      activeClass = parseInt(btn.dataset.cls);
+      renderClassList();
+    });
+
+    // ---- box list ----
+    function renderBoxList() {
+      const el = $('#box-list');
+      if (!boxes.length) {
+        el.innerHTML = '<div class="muted small" style="padding:10px">Draw boxes on the image to label defects.</div>';
+        return;
+      }
+      el.innerHTML = boxes.map((b, i) => {
+        const col = CLASS_COLORS[b.cls % CLASS_COLORS.length];
+        const name = (CLASSES[b.cls] || `class ${b.cls}`).replace(/_/g, ' ');
+        return `<div class="lb-box-item${i === selectedBox ? ' selected' : ''}" data-idx="${i}">
+          <span class="dot" style="background:${col}"></span>
+          <span>${name}</span>
+          <span class="muted" style="font-size:10px">${(b.w * 100).toFixed(0)}×${(b.h * 100).toFixed(0)}%</span>
+          <button class="del-box" data-delidx="${i}" title="Delete">✕</button>
+        </div>`;
+      }).join('');
+    }
+
+    $('#box-list').addEventListener('click', e => {
+      const delBtn = e.target.closest('[data-delidx]');
+      if (delBtn) {
+        const idx = parseInt(delBtn.dataset.delidx);
+        boxes.splice(idx, 1);
+        if (selectedBox === idx) selectedBox = -1;
+        else if (selectedBox > idx) selectedBox--;
+        dirty = true;
+        renderBoxList();
+        render();
+        return;
+      }
+      const item = e.target.closest('[data-idx]');
+      if (item) {
+        selectedBox = parseInt(item.dataset.idx);
+        renderBoxList();
+        render();
+      }
+    });
+
+    // ---- image loading ----
+    async function loadImages() {
+      try {
+        const d = await api('/api/dataset/images');
+        images = d.images;
+        renderStrip();
+        if (images.length && currentIdx < 0) {
+          loadImage(0);
+        }
+      } catch (e) {
+        console.error('loadImages', e);
+      }
+    }
+
+    function renderStrip() {
+      const el = $('#strip');
+      el.innerHTML = images.map((img, i) => {
+        let cls = '';
+        if (i === currentIdx) cls += ' active';
+        if (img.labeled) cls += ' labeled';
+        return `<img src="${img.url}" data-idx="${i}" class="${cls}" title="${img.name}${img.labeled ? ' (labelled)' : ''}">`;
+      }).join('') || '<span class="muted small" style="padding:10px">No captured images. Go to Dashboard → Dataset & Training → Capture frames first.</span>';
+    }
+
+    $('#strip').addEventListener('click', e => {
+      const img = e.target.closest('img[data-idx]');
+      if (img) loadImage(parseInt(img.dataset.idx));
+    });
+
+    async function loadImage(idx) {
+      if (idx < 0 || idx >= images.length) return;
+      if (dirty) {
+        if (!confirm('You have unsaved labels. Discard changes?')) return;
+      }
+      currentIdx = idx;
+      dirty = false;
+      selectedBox = -1;
+      const info = images[idx];
+      $('#lb-img-name').textContent = info.name;
+      $('#lb-counter').textContent = `${idx + 1} / ${images.length}`;
+      renderStrip();
+
+      // Load actual image
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = info.url;
+      });
+      currentImg = img;
+      $('#lb-img-size').textContent = `${img.naturalWidth}×${img.naturalHeight}`;
+      fitCanvas();
+
+      // Load existing labels
+      try {
+        const data = await api(`/api/labels/${info.name}`);
+        boxes = data.boxes || [];
+        if (data.classes && data.classes.length) CLASSES = data.classes;
+      } catch (e) {
+        boxes = [];
+      }
+      renderBoxList();
+      renderClassList();
+      render();
+    }
+
+    // ---- save ----
+    async function saveLabels() {
+      if (currentIdx < 0) return;
+      const name = images[currentIdx].name;
+      try {
+        await api(`/api/labels/${name}`, 'POST', {
+          boxes: boxes.map(b => ({ cls: b.cls, cx: b.cx, cy: b.cy, w: b.w, h: b.h }))
+        });
+        dirty = false;
+        images[currentIdx].labeled = true;
+        renderStrip();
+        toast(`Labels saved for ${name} (${boxes.length} box${boxes.length !== 1 ? 'es' : ''})`);
+      } catch (e) {
+        alert('Save failed: ' + e.message);
+      }
+    }
+
+    // ---- auto-label ----
+    async function autoLabel() {
+      if (currentIdx < 0) return;
+      const name = images[currentIdx].name;
+      try {
+        toast('Running model inference...');
+        const data = await api(`/api/autolabel/${name}`, 'POST');
+        if (data.boxes && data.boxes.length) {
+          boxes = data.boxes.map(b => ({
+            cls: b.cls, cx: b.cx, cy: b.cy, w: b.w, h: b.h, conf: b.conf
+          }));
+          dirty = true;
+          selectedBox = -1;
+          renderBoxList();
+          render();
+          toast(`Auto-labelled: ${data.boxes.length} detection${data.boxes.length !== 1 ? 's' : ''}`);
+        } else {
+          toast('No detections — model found no defects.');
+        }
+      } catch (e) {
+        toast('Auto-label failed: ' + e.message);
+      }
+    }
+
+    // ---- toast ----
+    let toastTimer;
+    function toast(msg) {
+      const el = $('#toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+    }
+
+    // ---- navigation ----
+    function prevImage() { if (currentIdx > 0) loadImage(currentIdx - 1); }
+    function nextImage() { if (currentIdx < images.length - 1) loadImage(currentIdx + 1); }
+
+    // ---- buttons ----
+    $('#btn-save').onclick = saveLabels;
+    $('#btn-auto').onclick = autoLabel;
+    $('#btn-clear').onclick = () => {
+      boxes = [];
+      selectedBox = -1;
+      dirty = true;
+      renderBoxList();
+      render();
+    };
+    $('#btn-no-defects').onclick = async () => {
+      boxes = [];
+      selectedBox = -1;
+      dirty = false;
+      await saveLabels();
+    };
+    $('#btn-prev').onclick = prevImage;
+    $('#btn-next').onclick = nextImage;
+
+    // ---- help overlay ----
+    const helpOverlay = $('#help-overlay');
+    $('#btn-help').onclick = () => helpOverlay.classList.toggle('hidden');
+    $('#btn-close-help').onclick = () => helpOverlay.classList.add('hidden');
+    helpOverlay.addEventListener('click', e => { if (e.target === helpOverlay) helpOverlay.classList.add('hidden'); });
+
+    // ---- keyboard shortcuts ----
+    document.addEventListener('keydown', e => {
+      // Skip if typing in an input
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+
+      if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+        helpOverlay.classList.toggle('hidden');
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (!helpOverlay.classList.contains('hidden')) { helpOverlay.classList.add('hidden'); return; }
+        if (drawing) { drawing = false; drawStart = drawEnd = null; render(); return; }
+        selectedBox = -1; renderBoxList(); render(); return;
+      }
+
+      // Class selection: 1-9
+      const num = parseInt(e.key);
+      if (num >= 1 && num <= CLASSES.length) {
+        activeClass = num - 1;
+        // If a box is selected, change its class
+        if (selectedBox >= 0) {
+          boxes[selectedBox].cls = activeClass;
+          dirty = true;
+          renderBoxList();
+          render();
+        }
+        renderClassList();
+        return;
+      }
+
+      // Navigation
+      if (e.key === 'a' || e.key === 'ArrowLeft') { prevImage(); return; }
+      if (e.key === 'd' || e.key === 'ArrowRight') { nextImage(); return; }
+
+      // Save
+      if (e.key === 's' || (e.ctrlKey && e.key === 's')) { e.preventDefault(); saveLabels(); return; }
+
+      // Auto-label
+      if (e.key === 'r') { autoLabel(); return; }
+
+      // Clear
+      if (e.key === 'c') { boxes = []; selectedBox = -1; dirty = true; renderBoxList(); render(); return; }
+
+      // No defects
+      if (e.key === 'n') { boxes = []; selectedBox = -1; dirty = false; saveLabels(); return; }
+
+      // Delete selected box
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBox >= 0) {
+        boxes.splice(selectedBox, 1);
+        selectedBox = -1;
+        dirty = true;
+        renderBoxList();
+        render();
+        return;
+      }
+    });
+
+    // ---- resize ----
+    window.addEventListener('resize', () => { fitCanvas(); });
+
+    // ---- init ----
+    (async function init() {
+      try {
+        const settings = await api('/api/settings');
+        if (settings.classes) CLASSES = settings.classes;
+      } catch (_) { }
+      renderClassList();
+
+      await loadImages();
+      render();
+    })();
+  </script>
+</body>
+
+</html>

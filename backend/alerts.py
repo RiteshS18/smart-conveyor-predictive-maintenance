@@ -37,25 +37,26 @@ class AlertEngine:
             c.append({"key": key, "severity": sev, "kind": kind, "message": msg})
 
         if vision:
-            for d in vision["detections"]:
-                sev = "critical" if d["cls"] in ("tear", "joint_damage") else "warning"
-                add(f"defect:{d['cls']}", sev, "defect",
-                    f"{d['cls'].replace('_', ' ').title()} detected (confidence {d['conf']:.0%})")
-            belt = vision["belt"]
-            if belt["belt_found"]:
-                pct = belt["offset_pct"]
+            for d in vision.get("detections", []):
+                sev = "critical" if d.get("cls") in ("tear", "layer_tear", "joint_damage", "cold_joint", "slump_collapse") else "warning"
+                add(f"defect:{d.get('cls')}", sev, "defect",
+                    f"{d.get('cls', '').replace('_', ' ').title()} detected on printed layer (confidence {d.get('conf', 0):.0%})")
+            belt = vision.get("belt", {})
+            if belt.get("belt_found"):
+                pct = belt.get("offset_pct", 0)
                 side = "right" if pct > 0 else "left"
                 if abs(pct) >= s.misalign_crit_pct:
-                    add("misalign", "critical", "misalignment", f"Belt drifting {side} {abs(pct):.0f}% - critical")
+                    add("misalign", "critical", "misalignment", f"Extrusion bead drifting {side} {abs(pct):.0f}% - critical toolpath error")
                 elif abs(pct) >= s.misalign_warn_pct:
-                    add("misalign", "warning", "misalignment", f"Belt drifting {side} {abs(pct):.0f}%")
-            dust = belt["dust_pct"]
+                    add("misalign", "warning", "misalignment", f"Extrusion bead drifting {side} {abs(pct):.0f}%")
+            dust = belt.get("dust_pct", 0)
             if dust >= s.dust_crit_pct:
-                add("dust", "critical", "dust", f"Heavy dust/spillage on belt ({dust:.0f}%)")
+                add("dust", "critical", "dust", f"Severe bead slump / layer voiding ({dust:.0f}%)")
             elif dust >= s.dust_warn_pct:
-                add("dust", "warning", "dust", f"Dust/spillage building up ({dust:.0f}%)")
-            if not vision["blur_ok"]:
-                add("blur", "info", "image_quality", "Image blur high - detection reliability reduced")
+                add("dust", "warning", "dust", f"Bead slump / void porosity building up ({dust:.0f}%)")
+            if not vision.get("blur_ok", True):
+                add("blur", "info", "image_quality", "Nozzle camera blur high - inspection reliability reduced")
+
 
         if sensors:
             for key, label, unit, wa, ca in SENSOR_RULES:
@@ -73,7 +74,7 @@ class AlertEngine:
                     add("vib_trend", "warning", "vibration", "Vibration trend rising")
 
         if health["status"] == "red":
-            add("health_red", "critical", "health", f"Belt health critical ({health['score']:.0f}/100)")
+            add("health_red", "critical", "health", f"Print health critical ({health['score']:.0f}/100)")
         if risk and (risk.get("risk_probability") or 0) >= 0.7:
             add("risk_high", "critical", "prediction",
                 f"High failure risk: {risk['risk_probability']:.0%} within {risk.get('horizon_min', '?')} min")
@@ -105,3 +106,15 @@ class AlertEngine:
                         "message": c["message"], "snapshot": f"/snapshots/{snap}" if snap else None,
                         "acknowledged": False})
         return out
+
+    def clear_all(self):
+        """Acknowledges all active alerts and clears internal cooldowns."""
+        self._last.clear()
+        self._emitted.clear()
+        try:
+            with session_scope() as db:
+                from sqlalchemy import update
+                db.execute(update(Alert).values(acknowledged=True))
+        except Exception:
+            pass
+

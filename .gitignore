@@ -4,6 +4,8 @@ __pycache__/
 venv/
 data/*.db*
 data/settings.json
+data/mongo_db/
+data/safety_records.json
 snapshots/*.jpg
 dataset/images/*.jpg
 dataset/images/*.png
@@ -14,4 +16,6 @@ models/v*/
 models/runs/
 models/predictor.joblib
 *.pt
+*.bak
+debug_frame.png
 test_belt.avi
