@@ -437,18 +437,38 @@ function connectWebSocket() {
         if (data.safety) {
           updateMotorUI(Boolean(data.safety.machine_running));
           const distEl = $("#diag-radar-dist");
+          const radarTag = $("#diag-radar-tag");
           if (distEl && data.safety.distance_cm != null) {
             distEl.textContent = `${Number(data.safety.distance_cm).toFixed(1)} cm`;
+          }
+          if (radarTag) {
+            const breach = Boolean(data.safety.human_detected) || data.safety.interlock_state === "EMERGENCY_STOPPED";
+            radarTag.textContent = breach ? "PERIMETER BREACH" : "PERIMETER CLEAR";
+            radarTag.className = `metric-tag ${breach ? "out-spec" : "in-spec"}`;
           }
         }
         if (data.sensors) {
           const tempEl = $("#diag-temp");
+          const tempTag = $("#diag-temp-tag");
           if (tempEl && data.sensors.temperature != null) {
-            tempEl.innerHTML = `${Number(data.sensors.temperature).toFixed(1)} <small>°C</small>`;
+            const t = Number(data.sensors.temperature);
+            tempEl.innerHTML = `${t.toFixed(1)} <small>°C</small>`;
+            if (tempTag) {
+              const high = t >= 65.0;
+              tempTag.textContent = high ? "ELEVATED" : "NOMINAL";
+              tempTag.className = `metric-tag ${high ? "out-spec" : "in-spec"}`;
+            }
           }
           const vibEl = $("#diag-vib");
+          const vibTag = $("#diag-vib-tag");
           if (vibEl && data.sensors.vibration != null) {
-            vibEl.innerHTML = `${Number(data.sensors.vibration).toFixed(2)} <small>m/s²</small>`;
+            const v = Number(data.sensors.vibration);
+            vibEl.innerHTML = `${v.toFixed(2)} <small>m/s²</small>`;
+            if (vibTag) {
+              const high = v >= 5.0;
+              vibTag.textContent = high ? "HIGH VIBRATION" : "STEADY";
+              vibTag.className = `metric-tag ${high ? "out-spec" : "in-spec"}`;
+            }
           }
         }
       } catch (err) {
