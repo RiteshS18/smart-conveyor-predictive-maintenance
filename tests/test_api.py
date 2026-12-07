@@ -40,3 +40,9 @@ def test_overlay_and_safety_interlock():
         assert reset_res.status_code == 200
         assert reset_res.json()["interlock_state"] == "ARMED_SAFE"
         assert reset_res.json()["machine_running"] is True
+
+        thresh_res = client.post("/api/safety/threshold", json={"threshold_cm": 140.0})
+        assert thresh_res.status_code == 200
+        assert thresh_res.json()["threshold_cm"] == 140.0
+        # restore default
+        client.post("/api/safety/threshold", json={"threshold_cm": 150.0})

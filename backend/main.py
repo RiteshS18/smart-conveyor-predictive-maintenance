@@ -567,6 +567,17 @@ def set_overlay(body: OverlaySetIn):
     return {"ok": True, "overlay": monitor.overlay_mode}
 
 
+class SafetyThresholdIn(BaseModel):
+    threshold_cm: float
+
+
+@app.post("/api/safety/threshold")
+def safety_set_threshold(body: SafetyThresholdIn):
+    clamped = max(20.0, min(280.0, float(body.threshold_cm)))
+    system_state["threshold_cm"] = round(clamped, 1)
+    return {"ok": True, "threshold_cm": system_state["threshold_cm"]}
+
+
 @app.post("/api/safety/reset")
 def safety_reset_all():
     monitor.reset_all_normal()
