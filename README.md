@@ -54,12 +54,27 @@ Missing sensors are fine: the dashboard only uses what it receives.
 ## Project layout
 ```
 backend/   main.py (API) | video.py (stream+vision threads) | monitor.py (fusion loop, WebSocket)
+           safety_hub.py (ESP32 serial radar interlock + MongoDB audit)
            health.py | alerts.py | config.py | db.py | schemas.py
            vision/ (belt.py, detector.py) | sensors/ (simulator.py, mqtt_client.py)
            ml/predictor.py | training/trainer.py
 frontend/  index.html, css/style.css, js/app.js   (plain JS + Chart.js, no build step)
+           safety.html (Hardware Safety Hub & Radar Interlock Command Center)
+           labeller.html (In-browser YOLO Defect Labeller with auto-label assist)
 firmware/  ESP32_sensor_node.ino
 scripts/   make_test_video.py
+tests/     test_health.py | test_alerts.py | test_api.py
+```
+
+## Vision Overlays & Safety Hub
+* **7 CV Overlays** (`/api/overlay/set`): `raw`, `defects`, `thickness`, `orientation`, `curvature`, `nozzle_gap`, `skeleton`.
+* **5 Defect Simulation Modes** (`/api/defect/simulate`): `optimal`, `tearing`, `slump`, `dry`, `z_drift`.
+* **Hardware Safety Hub** (`/safety.html`): Real-time ESP32 radar proximity interlock (`COM14`/`COM15`), manual E-STOP (`/api/safety/emergency-stop`), perimeter threshold (`/api/safety/threshold`), and MongoDB/local JSON audit log (`/api/safety/events`).
+* **In-Browser Defect Labeller** (`/labeller.html`): Draw bounding boxes, run auto-label (`/api/autolabel/{image}`), and save YOLO labels (`/api/labels/{image}`).
+
+## Running tests
+```bash
+pytest -v
 ```
 
 ## API (selected)
