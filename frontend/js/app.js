@@ -604,10 +604,22 @@ window.addEventListener("DOMContentLoaded", async () => {
   setupSafetyControls();
   setupDiagnosticModal();
 
-  // Initial fetch of nominal telemetry
+  // Initial fetch of nominal telemetry and sync active UI buttons
   const initialData = await api("/api/concrete_telemetry");
   if (initialData) {
     updateTelemetryUI(initialData);
+    if (initialData.active_defect) {
+      activeDefect = initialData.active_defect;
+      $$("#sim-btn-group .sim-btn").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-defect") === activeDefect);
+      });
+    }
+    if (initialData.overlay_mode) {
+      activeOverlay = initialData.overlay_mode;
+      $$("#overlay-tabs .ov-btn").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-overlay") === activeOverlay);
+      });
+    }
   }
 
   // Default clean state
